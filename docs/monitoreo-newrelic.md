@@ -92,7 +92,7 @@ aws logs filter-log-events --region us-east-2 --log-group-name /ecs/blacklist \
 SELECT count(*), average(duration), average(databaseDuration) FROM Transaction FACET appName SINCE 1 hour ago
 ```
 
-**3. Postman contra Fargate.** La colección debe seguir en 13/13:
+**3. Postman contra Fargate.** La colección debe pasar todas sus pruebas (13/13 en este despliegue; 15/15 desde que se agregó el caso de byte nulo):
 
 ```bash
 npx newman run postman/blacklist.postman_collection.json -e postman/blacklist-fargate.postman_environment.json

@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Blacklist Microservice - DevOps (Entrega 3)",
-    "description": "Microservicio de lista negra global de emails (Flask + PostgreSQL) desplegado en contenedores sobre AWS Fargate (Amazon ECS), detrás de un Application Load Balancer, con entrega continua blue/green mediante AWS CodePipeline y CodeDeploy.\n\nTodos los endpoints `/blacklists` requieren un **Bearer Token** estatico.\n\nLa coleccion ya incluye como **variables de coleccion** la URL del ambiente en AWS (`base_url`), el token (`token`) y un `app_uuid` de ejemplo, por lo que se puede ejecutar directamente sin seleccionar un environment. Si se selecciona un environment, sus valores tienen prioridad.\n\nEjecute la coleccion completa con el Runner de Postman: las peticiones estan ordenadas como escenarios de prueba y cada una tiene tests automaticos.",
+    "name": "Blacklist Microservice - DevOps (Entrega 4)",
+    "description": "Microservicio de lista negra global de emails (Flask + PostgreSQL) desplegado en contenedores sobre AWS Fargate (Amazon ECS), detrás de un Application Load Balancer, con entrega continua blue/green mediante AWS CodePipeline y CodeDeploy.\n\nTodos los endpoints `/blacklists` requieren un **Bearer Token** estatico.\n\nLa coleccion ya incluye como **variables de coleccion** la URL del ambiente en AWS (`base_url`), el token (`token`) y un `app_uuid` de ejemplo, por lo que se puede ejecutar directamente sin seleccionar un environment. Si se selecciona un environment, sus valores tienen prioridad.\n\nEjecute la coleccion completa con el Runner de Postman: las peticiones estan ordenadas como escenarios de prueba y cada una tiene tests automaticos.\n\n**Entrega 4:** el microservicio reporta a New Relic. La peticion *Agregar email con byte nulo* documenta la correccion del error 500 detectado con New Relic: un `blocked_reason` con el caracter nulo (0x00) ahora responde 400.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -403,6 +403,112 @@
             }
           ],
           "body": "{\n  \"msg\": \"Datos invalidos, el email no pudo ser agregado\",\n  \"errors\": {\n    \"email\": [\n      \"Not a valid email address.\"\n    ],\n    \"app_uuid\": [\n      \"Not a valid UUID.\"\n    ],\n    \"blocked_reason\": [\n      \"Longer than maximum length 255.\"\n    ]\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Agregar email con byte nulo",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/blacklists",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "blacklists"
+          ]
+        },
+        "description": "Motivo con el caracter nulo (0x00). PostgreSQL no lo admite; antes de la Entrega 4 la API respondia 500 (error detectado con New Relic). Ahora la validacion lo rechaza y retorna 400.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"nulo.{{$timestamp}}@example.com\",\n  \"app_uuid\": \"{{app_uuid}}\",\n  \"blocked_reason\": \"motivo\\u0000oculto\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 400 (no 500)', () => pm.response.to.have.status(400));",
+              "pm.test('Rechaza el caracter nulo en blocked_reason', () => pm.expect(pm.response.json().errors).to.have.property('blocked_reason'));"
+            ]
+          }
+        }
+      ],
+      "response": [
+        {
+          "name": "400 - Byte nulo rechazado",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/blacklists",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "blacklists"
+              ]
+            },
+            "description": "Motivo con el caracter nulo (0x00). PostgreSQL no lo admite; antes de la Entrega 4 la API respondia 500 (error detectado con New Relic). Ahora la validacion lo rechaza y retorna 400.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nulo.{{$timestamp}}@example.com\",\n  \"app_uuid\": \"{{app_uuid}}\",\n  \"blocked_reason\": \"motivo\\u0000oculto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"msg\": \"Datos invalidos, el email no pudo ser agregado\",\n  \"errors\": {\n    \"blocked_reason\": [\n      \"No puede contener el caracter nulo (0x00).\"\n    ]\n  }\n}"
         }
       ]
     },
