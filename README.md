@@ -158,6 +158,10 @@ npx newman run postman/blacklist.postman_collection.json
 
 > **Entrega 3:** el microservicio también corre en contenedores sobre **AWS Fargate** (clúster `blacklist-cluster`, Task Definition `blacklist-task`). La imagen, la red, el rol de IAM, cómo verificarlos y la evidencia están en [`docs/infraestructura-fargate.md`](docs/infraestructura-fargate.md).
 
+> **Entrega 4:** el microservicio reporta a **New Relic** (APM, logs, alertas y dashboard) desde el ambiente de desarrollo y desde Fargate. La configuración, la prueba de estrés, el análisis y la evidencia están en [`docs/monitoreo-newrelic.md`](docs/monitoreo-newrelic.md).
+
+> **Entrega 4:** el microservicio reporta a **New Relic** (APM, logs, alertas y dashboard) desde el ambiente de desarrollo y desde Fargate. La configuración, la verificación y la prueba de estrés están en [`docs/monitoreo-newrelic.md`](docs/monitoreo-newrelic.md).
+
 ### 1. RDS (PostgreSQL)
 - PostgreSQL, plantilla capa gratuita, `db.t3.micro`, 20 GB, sin acceso público, base de datos inicial `blacklist`.
 - Security Group `blacklist-db-sg`: entrada **5432** solo desde el Security Group de las instancias de Beanstalk.

@@ -1,3 +1,4 @@
+import logging
 import os
 
 from flask import Flask, jsonify
@@ -23,6 +24,8 @@ APP_VERSION = _read_version()
 def create_app(config_object=Config):
     app = Flask(__name__)
     app.config.from_object(config_object)
+    # Nivel INFO para que los eventos de negocio lleguen a los logs (y a New Relic, que los reenvía con la transacción)
+    app.logger.setLevel(logging.INFO)
 
     db.init_app(app)
     ma.init_app(app)

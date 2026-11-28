@@ -12,8 +12,11 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY application.py .
+COPY application.py newrelic.ini ./
 COPY app/ app/
+
+# Agente de New Relic: la configuración está en newrelic.ini; la llave y el nombre llegan por variables de entorno
+ENV NEW_RELIC_CONFIG_FILE=/app/newrelic.ini
 
 # Versión que reporta GET /health (la define el pipeline con el número de build)
 ARG APP_VERSION=dev
@@ -24,4 +27,5 @@ RUN useradd --create-home --uid 1000 appuser && chown -R appuser /app
 USER appuser
 
 EXPOSE 8000
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "3", "--access-logfile", "-", "application:application"]
+# newrelic-admin carga el agente de New Relic antes de iniciar gunicorn
+CMD ["newrelic-admin", "run-program", "gunicorn", "--bind", "0.0.0.0:8000", "--workers", "3", "--access-logfile", "-", "application:application"]
