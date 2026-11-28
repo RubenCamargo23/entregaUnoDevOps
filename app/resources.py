@@ -1,4 +1,4 @@
-from flask import request
+from flask import current_app, request
 from flask_jwt_extended import jwt_required
 from flask_restful import Resource
 from marshmallow import ValidationError
@@ -28,10 +28,12 @@ class BlacklistResource(Resource):
     def post(self):
         payload = request.get_json(silent=True)
         if payload is None:
+            current_app.logger.warning("POST /blacklists rechazado: el cuerpo no es JSON")
             return {"msg": "El cuerpo de la solicitud debe ser JSON"}, 400
         try:
             data = blacklist_create_schema.load(payload)
         except ValidationError as err:
+            current_app.logger.warning("POST /blacklists rechazado por datos invalidos: %s", sorted(err.messages))
             return {"msg": "Datos invalidos, el email no pudo ser agregado", "errors": err.messages}, 400
 
         entry = Blacklist(
@@ -45,8 +47,10 @@ class BlacklistResource(Resource):
             db.session.commit()
         except IntegrityError:
             db.session.rollback()
+            current_app.logger.warning("POST /blacklists: el email ya estaba en la lista negra (app %s)", entry.app_uuid)
             return {"msg": f"El email {data['email']} ya se encuentra en la lista negra global"}, 409
 
+        current_app.logger.info("Email agregado a la lista negra (app %s)", entry.app_uuid)
         return {
             "msg": f"El email {entry.email} fue agregado a la lista negra global",
             "blacklist": blacklist_schema.dump(entry),
@@ -58,6 +62,7 @@ class BlacklistCheckResource(Resource):
     def get(self, email):
         email = email.strip().lower()
         entry = Blacklist.query.filter_by(email=email).first()
+        current_app.logger.info("Consulta de lista negra: bloqueado=%s", entry is not None)
         if entry is None:
             return {"email": email, "is_blacklisted": False, "blocked_reason": None}, 200
         return {"email": email, "is_blacklisted": True, "blocked_reason": entry.blocked_reason}, 200

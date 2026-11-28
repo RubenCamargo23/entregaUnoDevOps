@@ -9,3 +9,4 @@ marshmallow-sqlalchemy==1.1.0
 Flask-JWT-Extended==4.7.1
 psycopg2-binary==2.9.10
 gunicorn==23.0.0
+newrelic==13.5.0
