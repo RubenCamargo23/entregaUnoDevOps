@@ -61,6 +61,10 @@ class BlacklistCheckResource(Resource):
     @jwt_required()
     def get(self, email):
         email = email.strip().lower()
+        if "\x00" in email:
+            # PostgreSQL no admite el carácter NUL; antes provocaba un error 500 (detectado con New Relic)
+            current_app.logger.warning("GET /blacklists rechazado: el email contiene un byte nulo")
+            return {"msg": "El email no es valido"}, 400
         entry = Blacklist.query.filter_by(email=email).first()
         current_app.logger.info("Consulta de lista negra: bloqueado=%s", entry is not None)
         if entry is None:

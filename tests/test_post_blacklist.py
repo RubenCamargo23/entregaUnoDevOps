@@ -45,3 +45,12 @@ def test_invalid_token_is_rejected(client):
         headers={"Authorization": "Bearer token-invalido"},
     )
     assert res.status_code == 401
+
+
+def test_post_motivo_con_byte_nulo_retorna_400(client, headers):
+    # Entrada maliciosa detectada con New Relic: en PostgreSQL provocaba un error 500
+    body = {"email": "nulo@example.com", "app_uuid": "3f0f0b4e-6b1a-4c9e-9a51-2f1d7c8a9b10",
+            "blocked_reason": "motivo\x00oculto"}
+    response = client.post("/blacklists", json=body, headers=headers)
+    assert response.status_code == 400
+    assert "blocked_reason" in response.get_json()["errors"]
