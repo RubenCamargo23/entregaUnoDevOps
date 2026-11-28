@@ -38,6 +38,14 @@
         {
           "name": "RDS_USERNAME",
           "value": "blacklist_admin"
+        },
+        {
+          "name": "NEW_RELIC_APP_NAME",
+          "value": "blacklist-microservice (Fargate)"
+        },
+        {
+          "name": "NEW_RELIC_LABELS",
+          "value": "ambiente:produccion;equipo:devops"
         }
       ],
       "secrets": [
@@ -48,6 +56,10 @@
         {
           "name": "JWT_SECRET_KEY",
           "valueFrom": "arn:aws:ssm:us-east-2:002493919126:parameter/blacklist/JWT_SECRET_KEY"
+        },
+        {
+          "name": "NEW_RELIC_LICENSE_KEY",
+          "valueFrom": "arn:aws:ssm:us-east-2:002493919126:parameter/blacklist/NEW_RELIC_LICENSE_KEY"
         }
       ],
       "logConfiguration": {

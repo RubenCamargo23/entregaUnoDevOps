@@ -1,0 +1,26 @@
+# Arranque del agente de New Relic en AWS Fargate (CloudWatch Logs, grupo /ecs/blacklist, us-east-2)
+# Servicio blacklist-service, revisión blacklist-task:19, imagen blacklist-app:3.0.24, desplegada por blacklist-cicd-pipeline.
+# Exportado el 2026-11-28 con: aws logs filter-log-events --filter-pattern '?"Python Agent" ?"Reporting to" ?"Starting gunicorn" ?"Listening at"'
+# El identificador de la entidad de New Relic se reemplazó por <guid>. Horas en UTC.
+
+## Tarea 9282ad98930342358ef890d71f81ec6c
+[2026-11-28 02:34:00 +0000] [1] [INFO] Starting gunicorn 23.0.0
+[2026-11-28 02:34:00 +0000] [1] [INFO] Listening at: http://0.0.0.0:8000 (1)
+2026-11-28 02:35:41,024 (9/MainThread) newrelic.core.agent INFO - New Relic Python Agent (13.5.0)
+2026-11-28 02:35:41,239 (8/MainThread) newrelic.core.agent INFO - New Relic Python Agent (13.5.0)
+2026-11-28 02:35:42,987 (9/NR-Activate-Session/blacklist-microservice (Fargate)) newrelic.core.agent_protocol INFO - Reporting to: https://one.newrelic.com/redirect/entity/<guid>
+2026-11-28 02:35:43,229 (8/NR-Activate-Session/blacklist-microservice (Fargate)) newrelic.core.agent_protocol INFO - Reporting to: https://one.newrelic.com/redirect/entity/<guid>
+2026-11-28 02:35:45,372 (10/MainThread) newrelic.core.agent INFO - New Relic Python Agent (13.5.0)
+2026-11-28 02:35:47,294 (10/NR-Activate-Session/blacklist-microservice (Fargate)) newrelic.core.agent_protocol INFO - Reporting to: https://one.newrelic.com/redirect/entity/<guid>
+# Eventos ERROR / CRITICAL / Traceback en esta tarea: 0
+
+## Tarea 9848d6250c174be685c09dc96fc9b1fb
+[2026-11-28 02:34:00 +0000] [1] [INFO] Starting gunicorn 23.0.0
+[2026-11-28 02:34:00 +0000] [1] [INFO] Listening at: http://0.0.0.0:8000 (1)
+2026-11-28 02:35:41,024 (9/MainThread) newrelic.core.agent INFO - New Relic Python Agent (13.5.0)
+2026-11-28 02:35:41,189 (8/MainThread) newrelic.core.agent INFO - New Relic Python Agent (13.5.0)
+2026-11-28 02:35:41,263 (7/MainThread) newrelic.core.agent INFO - New Relic Python Agent (13.5.0)
+2026-11-28 02:35:42,899 (9/NR-Activate-Session/blacklist-microservice (Fargate)) newrelic.core.agent_protocol INFO - Reporting to: https://one.newrelic.com/redirect/entity/<guid>
+2026-11-28 02:35:42,948 (8/NR-Activate-Session/blacklist-microservice (Fargate)) newrelic.core.agent_protocol INFO - Reporting to: https://one.newrelic.com/redirect/entity/<guid>
+2026-11-28 02:35:43,091 (7/NR-Activate-Session/blacklist-microservice (Fargate)) newrelic.core.agent_protocol INFO - Reporting to: https://one.newrelic.com/redirect/entity/<guid>
+# Eventos ERROR / CRITICAL / Traceback en esta tarea: 0
