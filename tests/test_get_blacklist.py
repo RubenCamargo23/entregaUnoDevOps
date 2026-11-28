@@ -62,3 +62,10 @@ def test_token_signed_with_other_key(client):
     )
     res = client.get("/blacklists/cliente@example.com", headers={"Authorization": f"Bearer {forged}"})
     assert res.status_code == 401
+
+
+def test_get_email_con_byte_nulo_retorna_400(client, headers):
+    # Entrada maliciosa detectada con New Relic: en PostgreSQL provocaba un error 500
+    response = client.get("/blacklists/ataque%00@example.com", headers=headers)
+    assert response.status_code == 400
+    assert response.get_json()["msg"] == "El email no es valido"
