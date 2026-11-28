@@ -140,6 +140,19 @@ NEW_RELIC_USER_KEY=$(aws ssm get-parameter --name /blacklist/NEW_RELIC_USER_KEY 
 
 El script es idempotente: si la política, una condición, el monitor o el dashboard ya existen, no los duplica.
 
+### Calibración de umbrales con la línea base
+
+La prueba escalonada (10 → 150 usuarios) dio la línea base y el punto de saturación de Fargate (2 tareas de 0,25 vCPU, 3 workers de gunicorn cada una):
+
+| Usuarios | Peticiones/min | CPU (ECS) | p95 servidor | Base de datos |
+|---|---|---|---|---|
+| 10 | 150 | 13 % | 14 ms | 4 ms |
+| 60 | 1.600 | 49 % | 16 ms | 5 ms |
+| 100 | 2.900 | 87 % | 101 ms | 20 ms |
+| 150 | 3.800 | 100 % | 112 ms | 49 ms |
+
+Los umbrales quedaron por encima de la línea base y por debajo del valor de saturación: p95 de 100 ms (advertencia) y 250 ms (crítico), base de datos de 30 ms y 50 ms, y Apdex con T = 0,1 s (ver [sección 6](#6-análisis-del-apdex)). La ventana de 2 minutos evita incidentes por picos aislados. En el escenario pico (200 usuarios) se abrieron los incidentes *Tasa de errores alta*, *Tiempo de respuesta p95 alto* y *Tiempo de base de datos alto*.
+
 ## 5. Prueba de estrés
 
 ```bash
@@ -277,3 +290,15 @@ La corrección valida el carácter nulo y responde 400:
 - Una validación equivalente en `GET /blacklists/<email>` ([`app/resources.py`](../app/resources.py)).
 
 Después del despliegue esas peticiones aparecen en New Relic como errores esperados (400) y no afectan la tasa de errores.
+
+## 8. Listeners del balanceador durante el despliegue blue/green
+
+En reposo los listeners 80 y 8080 apuntan al mismo grupo de destino. Durante cada despliegue CodeDeploy mueve primero el 8080 al grupo nuevo (prueba de humo) y, si pasa, el 80. Registro tomado cada 2 s durante el despliegue del 28/11/2026 ([`evidencias/e4-listeners-durante-despliegue.log`](evidencias/e4-listeners-durante-despliegue.log)):
+
+| Hora (UTC) | Puerto 80 | Puerto 8080 | Momento |
+|---|---|---|---|
+| 02:32:37 | blacklist-tg-blue | blacklist-tg-blue | En reposo, antes del despliegue |
+| 02:35:30 | blacklist-tg-blue | blacklist-tg-green | Tráfico de prueba hacia la versión nueva |
+| 02:35:47 | blacklist-tg-green | blacklist-tg-green | Tráfico real en la versión nueva; de nuevo en reposo |
+
+En el siguiente despliegue los papeles se invierten: el 8080 pasa primero a `blacklist-tg-blue`.
