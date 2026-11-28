@@ -156,11 +156,118 @@ docker run --rm -v "$PWD/scripts/estres:/mnt/locust" -e TOKEN="<token>" -e ESCEN
 
 Mezcla de peticiones por usuario: consultas de emails bloqueados (10), no bloqueados (5), altas (4), duplicados (1), datos inválidos (1) y `/health` (1). `PORCENTAJE_NUL` define qué porcentaje de las altas lleva un byte nulo en `blocked_reason` (1 % por defecto). Los resultados están en [`scripts/estres/resultados/`](../scripts/estres/resultados/).
 
-Con la línea base de la prueba (p95 de 14 ms y 4 ms de base de datos sin carga) se fijó el umbral de Apdex en T = 0,1 s, tanto en `newrelic.ini` como en la condición de alerta. Con T = 0,5 s el Apdex no reflejaba la saturación, porque la API responde en milisegundos.
+El análisis del Apdex durante estas pruebas está en la [sección 6](#6-análisis-del-apdex).
 
-El tiempo que mide el agente empieza cuando la petición entra a Flask: no incluye la espera en la cola de gunicorn. Por eso, bajo carga, Locust mide tiempos de respuesta mucho mayores que los que reporta New Relic para el servidor.
+## 6. Análisis del Apdex
 
-## 6. Error encontrado con New Relic
+### Qué mide
+
+El Apdex (*Application Performance Index*) resume en un número de 0 a 1 qué tan satisfechos quedan los usuarios con el tiempo de respuesta. Depende de un umbral **T** y clasifica cada transacción en una de tres zonas:
+
+| Zona | Condición | Peso |
+|---|---|---|
+| Satisfecha (S) | tiempo ≤ T | 1 |
+| Tolerante (T) | T < tiempo ≤ 4T | 0,5 |
+| Frustrada (F) | tiempo > 4T, o la transacción terminó en error | 0 |
+
+**Apdex = (S + T/2) / total.** Un valor de 1 significa que todas las peticiones fueron satisfactorias. New Relic lo calcula con el tiempo que mide el agente dentro de la aplicación (`duration`). En la vista de APM las transacciones con error cuentan como frustradas; los errores esperados (400, 401 y 409, según `newrelic.ini`) no cuentan.
+
+### Umbral elegido: T = 0,1 s
+
+Sin carga la API responde en milisegundos: p95 de 14 ms en el servidor y 4 ms de base de datos. Con el valor por defecto de T = 0,5 s, una transacción solo sería tolerante por encima de 500 ms y frustrada por encima de 2 s. El servidor nunca llegó a esos tiempos, ni siquiera con la CPU al 100 %, así que el Apdex se quedaba en 1,00 y no servía para detectar la saturación.
+
+Con **T = 0,1 s** la zona tolerante empieza en 100 ms (unas siete veces la línea base) y la frustrada en 400 ms. Es el rango al que llega el servidor cuando se satura. El umbral está en `apdex_t = 0.1` de [`newrelic.ini`](../newrelic.ini), en la configuración de la aplicación en New Relic y en la condición de alerta *Apdex bajo* (< 0,85 crítico, < 0,9 advertencia).
+
+### Apdex de la aplicación durante la prueba de estrés
+
+Fuente: eventos `Transaction` de `blacklist-microservice (Fargate)`. La CPU es la del servicio ECS (2 tareas de 0,25 vCPU) y el cliente es Locust, ejecutado fuera de AWS.
+
+| Etapa | Peticiones/min | CPU | Apdex T = 0,1 s | S / T / F | Apdex T = 0,5 s | p95 servidor | BD promedio | p50 / p95 cliente |
+|---|---|---|---|---|---|---|---|---|
+| Escalonado · 10 usuarios | 452 | 15 % | **1,00** | 903 / 1 / 0 | 1,00 | 14 ms | 4 ms | 100 / 180 ms |
+| Escalonado · 30 usuarios | 1.295 | 35 % | **1,00** | 2.590 / 0 / 0 | 1,00 | 15 ms | 5 ms | 110 / 180 ms |
+| Escalonado · 60 usuarios | 2.525 | 66 % | **0,99** | 4.987 / 61 / 1 | 1,00 | 47 ms | 8 ms | 120 / 215 ms |
+| Escalonado · 100 usuarios | 3.736 | 98 % | **0,92** | 6.292 / 1.180 / 0 | 1,00 | 106 ms | 41 ms | 340 / 625 ms |
+| Escalonado · 150 usuarios | 3.808 | 100 % | **0,90** | 6.052 / 1.563 / 0 | 1,00 | 110 ms | 49 ms | 1.200 / 1.800 ms |
+| Pico · 10 usuarios | 449 | 10 % | **1,00** | 449 / 0 / 0 | 1,00 | 13 ms | 4 ms | 110 / 190 ms |
+| Pico · 200 usuarios | 3.604 | 100 % | **0,90** | 10.899 / 2.611 / 5 | 1,00 | 110 ms | 48 ms | 2.000 / 2.300 ms |
+
+- **Con T = 0,1 s el Apdex sigue la carga.** Baja de 1,00 a 0,92 cuando la CPU llega al 98 % (100 usuarios) y se queda en 0,90 con 150 y 200 usuarios. El throughput se estanca en unas 3.800 peticiones por minuto: es la capacidad del servicio con 2 tareas.
+- **Con T = 0,5 s el Apdex queda en 1,00 en todas las etapas**, aunque el servidor esté saturado. Por eso se cambió el umbral.
+- **Lo que empeora es la base de datos.** El tiempo promedio de PostgreSQL pasa de 4 a 49 ms y explica la mayor parte del aumento del p95, de 14 a 110 ms. La condición *Tiempo de base de datos alto* abrió un incidente en el pico.
+
+**El umbral cambió entre las dos pruebas.** New Relic guarda en cada transacción la zona Apdex con la T vigente en ese momento (`apdexPerfZone`). En la prueba escalonada todas quedaron como satisfechas (23,6 mil S, 0 T, 1 F), lo que corresponde a T = 0,5 s. En el pico ya aparecen tolerantes y frustradas (11,8 mil S, 2,45 mil T, 850 F), lo que corresponde a T = 0,1 s. Por eso el gráfico de Apdex de APM marca 1,00 durante la escalonada y baja a 0,86 en el pico. Las 850 frustradas del pico son, sobre todo, errores 500 por el byte nulo (sección 7), que APM cuenta como frustradas. La tabla anterior recalcula el Apdex de ambas pruebas con la misma T, a partir del tiempo de cada transacción.
+
+### Apdex por transacción
+
+| Transacción | Escalonado: Apdex · peticiones · p95 | Pico: Apdex · peticiones · p95 |
+|---|---|---|
+| `GET /health` (`healthresource`) | 1,00 · 1.383 · 7 ms | 1,00 · 814 · 87 ms |
+| `GET /blacklists/<email>` (`blacklistcheckresource`) | 0,97 · 16.296 · 101 ms | 0,94 · 10.032 · 103 ms |
+| `POST /blacklists` (`blacklistresource`) | **0,85** · 6.645 · 189 ms | **0,81** · 4.275 · 193 ms |
+
+`POST /blacklists` es la transacción con peor Apdex. Cada alta hace un `INSERT` y un `commit` en PostgreSQL, y su p95 casi duplica el de la consulta. Si hay que optimizar, es la primera candidata. `/health` no toca la base de datos y se mantiene en 1,00.
+
+### Hallazgo: el Apdex del servidor no incluye la cola de gunicorn
+
+Con 150 y 200 usuarios, New Relic reporta un p95 de 110 ms y un Apdex de 0,90, mientras que el cliente mide una mediana de 1,2 s y 2 s respectivamente. La diferencia no es la red: la métrica `TargetResponseTime` del balanceador (desde que el ALB entrega la petición a la tarea hasta que recibe la respuesta) también marca una mediana de 1,8–1,9 s y un p95 de 2,3 s durante el pico.
+
+| Medición (pico, 200 usuarios) | p50 | p95 | Qué incluye |
+|---|---|---|---|
+| New Relic (agente) | ≈ 70 ms (promedio) | 110 ms | Solo el procesamiento en Flask y PostgreSQL |
+| ALB `TargetResponseTime` | 1,9 s | 2,3 s | Espera dentro de la tarea + procesamiento |
+| Locust (cliente) | 2,0 s | 2,3 s | Lo anterior + la red hasta AWS (≈ 0,1 s) |
+
+**Por qué.** Cada tarea corre gunicorn con 3 workers síncronos: el servicio atiende como máximo 6 peticiones a la vez, con la CPU al 100 %. Las demás esperan en la cola del socket de gunicorn hasta que un worker queda libre. El agente empieza a medir cuando el worker toma la petición y la entrega a Flask, así que esa espera no entra en `duration` ni, por tanto, en el Apdex.
+
+**Se confirma con la ley de Little.** Con N usuarios, throughput X y tiempo de pensamiento Z (Locust espera entre 0,5 y 2 s, 1,25 s en promedio), el tiempo de respuesta es R = N / X − Z. Con 200 usuarios y 61 peticiones/s, R = 200 / 61 − 1,25 ≈ 2,0 s, igual a la mediana del cliente. De esos 2 s, unos 0,1 s son de procesamiento y 0,1 s de red; el resto (≈ 1,8 s) es cola, con unas 110 peticiones esperando en promedio.
+
+**Consecuencias:**
+
+- El Apdex del servidor (0,90) sobreestima la experiencia real. Medido en el cliente con T = 0,1 s, casi todas las peticiones del pico serían frustradas (más de 0,4 s).
+- La condición *Tiempo de respuesta p95 alto* se basa en el mismo `duration`: detecta la saturación por el aumento del tiempo de base de datos, pero no ve la espera.
+- Para ver el tiempo completo hay que medir desde fuera del proceso: el monitor sintético `/health`, la métrica `TargetResponseTime` del balanceador, o el *queue time* de New Relic. Este último requiere un proxy delante de gunicorn que agregue la cabecera `X-Request-Start`; el ALB no la envía.
+- Para reducir la cola hay que aumentar la capacidad: más tareas (escalado automático del servicio ECS por CPU), más vCPU por tarea, o workers con hilos (`--threads`) para el tiempo de espera de PostgreSQL.
+
+### Consultas NRQL
+
+```sql
+-- Apdex de la aplicación con los dos umbrales (serie de tiempo de las dos pruebas)
+SELECT apdex(duration, t: 0.1), apdex(duration, t: 0.5) FROM Transaction
+WHERE appName = 'blacklist-microservice (Fargate)'
+SINCE '2026-11-28 02:10:00+00:00' UNTIL '2026-11-28 02:34:00+00:00' TIMESERIES 1 minute
+
+-- Apdex y zonas por etapa (una consulta por ventana de tiempo, o FACET CASES por timestamp)
+SELECT apdex(duration, t: 0.1), filter(count(*), WHERE duration <= 0.1), filter(count(*), WHERE duration > 0.1 AND duration <= 0.4),
+       filter(count(*), WHERE duration > 0.4), percentile(duration, 95), average(databaseDuration)
+FROM Transaction WHERE appName = 'blacklist-microservice (Fargate)'
+SINCE '2026-11-28 02:20:40+00:00' UNTIL '2026-11-28 02:22:40+00:00'
+
+-- Apdex por transacción
+SELECT apdex(duration, t: 0.1), count(*), percentile(duration, 95) FROM Transaction
+WHERE appName = 'blacklist-microservice (Fargate)' FACET name
+SINCE '2026-11-28 02:26:15+00:00' UNTIL '2026-11-28 02:31:45+00:00'
+
+-- Zona Apdex registrada al momento de cada transacción (T vigente en ese momento)
+SELECT count(*) FROM Transaction WHERE appName = 'blacklist-microservice (Fargate)'
+FACET apdexPerfZone SINCE '2026-11-28 02:12:40+00:00' UNTIL '2026-11-28 02:23:40+00:00'
+```
+
+### Evidencia
+
+Las capturas están en [`evidencias/`](evidencias/). Las horas de New Relic están en UTC y las de Locust en hora de Colombia (UTC−5).
+
+| Archivo | Contenido |
+|---|---|
+| `e4-apdex-apm-resumen.png` | APM → `blacklist-microservice (Fargate)` con el rango de las pruebas: tiempo de transacciones web (Python y PostgreSQL), Apdex (1,00 en la escalonada, baja en el pico) e incidentes abiertos |
+| `e4-apdex-serie.png` | Apdex por minuto con T = 0,1 s y T = 0,5 s durante las dos pruebas |
+| `e4-apdex-etapas.png` | Apdex, satisfechas, tolerantes, frustradas y p95 por etapa |
+| `e4-apdex-transacciones-escalonado.png` | Apdex, peticiones, promedio y p95 por transacción en la prueba escalonada |
+| `e4-apdex-transacciones-pico.png` | Lo mismo en la prueba pico |
+| `e4-locust-escalonado.png`, `e4-locust-pico.png` | Reporte de Locust: peticiones por segundo, p50/p95 medidos en el cliente y usuarios |
+| `e4-apdex-cloudwatch.txt` | `TargetResponseTime` del balanceador y CPU del servicio ECS por minuto durante las pruebas |
+
+## 7. Error encontrado con New Relic
 
 New Relic registró errores **500** en `POST /blacklists` con `ValueError: A string literal cannot contain NUL (0x00) characters`: un `blocked_reason` (o un email) con el carácter nulo llegaba hasta PostgreSQL, que lo rechaza. La traza del error señalaba `db.session.commit()` en `app/resources.py`.
 
